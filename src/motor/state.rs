@@ -1,4 +1,4 @@
-use crate::bluetooth::{MotorMode, MotorStatus};
+use crate::motor::{MotorMode, MotorStatus};
 
 pub struct MotorState {
     mode: Option<MotorMode>,

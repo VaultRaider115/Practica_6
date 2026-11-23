@@ -1,8 +1,8 @@
 use super::AppError;
 use crate::motor::{ArduinoMessage, ConsumptionAccumulator, CurrentMa, calc};
 use crate::{
-    bluetooth::{BluetoothConnection, MotorCommand, MotorControl, MotorMode, MotorStatus},
-    motor::MotorState,
+    bluetooth::BluetoothConnection,
+    motor::{MotorCommand, MotorControl, MotorMode, MotorState, MotorStatus},
 };
 use std::{collections::VecDeque, time::Duration};
 use tokio::sync::mpsc::{Receiver, Sender, channel, error::TryRecvError};

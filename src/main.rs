@@ -6,8 +6,9 @@ use bluer::{
 use crossterm::event::KeyCode;
 use practica_5::{
     app::*,
-    bluetooth::{Adaptador, BluetoothConnection, MotorCommand, MotorControl},
+    bluetooth::{Adaptador, BluetoothConnection},
     cli::{Command, Param},
+    motor::{MotorCommand, MotorControl},
     tui::{Tui, events::InputHandler},
 };
 

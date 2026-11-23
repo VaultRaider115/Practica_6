@@ -1,4 +1,4 @@
-use crate::bluetooth::{MotorMode, MotorStatus};
+use crate::motor::{MotorMode, MotorStatus};
 use std::{num::TryFromIntError, time::Duration};
 
 pub type CurrentMa = u16;
