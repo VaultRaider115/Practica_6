@@ -115,6 +115,8 @@ async fn main() -> Result<(), Error> {
                             }
                             Err(e) => log_error(&pool, "receive_status", &e).await,
                         }
+
+                        #[allow(clippy::collapsible_if)]
                         if app.is_initialized() {
                             if let Err(e) = app.update_consumption(elapsed) {
                                 log_error(&pool, "update_consumption", &e).await;
