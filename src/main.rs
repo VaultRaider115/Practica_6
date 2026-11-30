@@ -101,8 +101,9 @@ async fn main() -> Result<(), Error> {
                         let elapsed = last_update.elapsed();
                         match app.receive_status() {
                             Ok(Some(record)) => {
-                                if let Err(e) = storage::save_move(&pool, &user_id, &record).await {
-                                    log_error(&pool, "save_move", &e).await;
+                                match storage::save_move(&pool, &user_id, &record).await {
+                                    Ok(()) => {} // ya quedó guardado en motor
+                                    Err(e) => log_error(&pool, "save_move", &e).await,
                                 }
                             }
                             Ok(None) => {}
@@ -152,8 +153,9 @@ async fn main() -> Result<(), Error> {
                                     }
                                     Some(Action::Control(command)) => match app.stop_motor(command).await {
                                         Ok(Some(record)) => {
-                                            if let Err(e) = storage::save_move(&pool, &user_id, &record).await {
-                                                log_error(&pool, "save_move", &e).await;
+                                            match storage::save_move(&pool, &user_id, &record).await {
+                                                Ok(()) => {} // ya quedó guardado en motor
+                                                Err(e) => log_error(&pool, "save_move", &e).await,
                                             }
                                         }
                                         Ok(None) => {}
