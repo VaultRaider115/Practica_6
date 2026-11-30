@@ -13,7 +13,7 @@ use ratatui::{
     style::{Color, Modifier, Style},
     text::{Line, Span},
     widgets::{
-        Axis, Block, BorderType, Borders, Chart, Dataset, GraphType, Paragraph,
+        Axis, Block, BorderType, Borders, Chart, Dataset, GraphType, Paragraph, Row, Table,
         canvas::{Canvas, Circle, Line as CanvasLine},
     },
 };
@@ -26,6 +26,7 @@ use std::{
 use crate::{
     app::{App, AppError},
     motor::{CurrentMa, MotorMode, MotorStatus},
+    storage::MotorRow,
 };
 
 const ACCENT: Color = Color::Cyan;
@@ -77,9 +78,14 @@ impl Tui {
                     .areas(right);
 
             Self::draw_header(frame, header, app);
-            Self::draw_left(frame, left, app);
-            Self::draw_top_right(frame, top_right, app.current_history());
-            Self::draw_bottom_right(frame, bottom_right, app);
+            match app.table() {
+                Some(rows) => Self::draw_table(frame, body, rows),
+                None => {
+                    Self::draw_left(frame, left, app);
+                    Self::draw_top_right(frame, top_right, app.current_history());
+                    Self::draw_bottom_right(frame, bottom_right, app);
+                }
+            }
             Self::draw_footer(frame, footer);
         })?;
         Ok(())
@@ -298,11 +304,46 @@ impl Tui {
         frame.render_widget(Paragraph::new(rows), inner);
     }
 
+    /// Vista de la tabla `motor` (tecla m): reemplaza los tres paneles del cuerpo.
+    fn draw_table(frame: &mut Frame, area: Rect, rows: &[MotorRow]) {
+        let block = Block::default()
+            .borders(Borders::ALL)
+            .border_type(BorderType::Rounded)
+            .border_style(Style::default().fg(MUTED))
+            .title(Span::styled(
+                format!(" Tabla motor · {} registros ", rows.len()),
+                Style::default().fg(ACCENT),
+            ));
+
+        let header = Row::new(["Fecha", "Tipo", "Dirección", "Consumo µAh", "Ángulo"])
+            .style(Style::default().fg(ACCENT).add_modifier(Modifier::BOLD));
+        let lines = rows.iter().map(|row| {
+            Row::new([
+                row.created.clone(),
+                row.kind.clone(),
+                row.direction.clone(),
+                format!("{:.0}", row.consumption),
+                format!("{:.1}°", row.angle),
+            ])
+            .style(Style::default().fg(TEXT))
+        });
+        let widths = [
+            Constraint::Length(21),
+            Constraint::Min(12),
+            Constraint::Length(11),
+            Constraint::Length(13),
+            Constraint::Length(10),
+        ];
+
+        frame.render_widget(Table::new(lines, widths).header(header).block(block), area);
+    }
+
     fn draw_footer(frame: &mut Frame, area: Rect) {
         let keys: Vec<Span> = [
             ("a/b", "Simple"),
             ("c/d", "Medio"),
             ("e/f", "Doble"),
+            ("m", "Tabla"),
             ("x", "Detener"),
             ("q", "Salir"),
         ]

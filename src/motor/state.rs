@@ -1,5 +1,14 @@
 use crate::motor::{MotorMode, MotorStatus};
 
+/// Un movimiento terminado, tal como se guarda en la tabla `motor`.
+#[derive(Debug, PartialEq)]
+pub struct MoveRecord {
+    pub kind: &'static str,
+    pub direction: &'static str,
+    pub consumption: f64,
+    pub angle: f64,
+}
+
 pub struct MotorState {
     mode: Option<MotorMode>,
     status: Option<MotorStatus>,

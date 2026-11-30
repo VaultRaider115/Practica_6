@@ -2,7 +2,8 @@ use super::AppError;
 use crate::motor::{ArduinoMessage, ConsumptionAccumulator, CurrentMa, calc};
 use crate::{
     bluetooth::BluetoothConnection,
-    motor::{MotorCommand, MotorControl, MotorMode, MotorState, MotorStatus},
+    motor::{MotorCommand, MotorControl, MotorMode, MotorState, MotorStatus, MoveRecord},
+    storage::MotorRow,
 };
 use std::{collections::VecDeque, time::Duration};
 use tokio::sync::mpsc::{Receiver, Sender, channel, error::TryRecvError};
@@ -16,6 +17,8 @@ pub struct App {
     consumption: ConsumptionAccumulator,
     current_history: VecDeque<CurrentMa>,
     angle: AngleTracker,
+    last_command: Option<MotorCommand>,
+    table: Option<Vec<MotorRow>>,
 }
 
 pub struct Task {
@@ -56,6 +59,8 @@ impl App {
             consumption: ConsumptionAccumulator::new(),
             current_history: VecDeque::with_capacity(15),
             angle: AngleTracker::default(),
+            last_command: None,
+            table: None,
         }
     }
 
@@ -101,25 +106,30 @@ impl App {
             Ok(_) => {
                 self.state.set_mode(MotorMode::from(command));
                 self.state.set_status(MotorStatus::Active);
+                self.last_command = Some(command);
                 Ok(())
             }
             Err(error) => Err(AppError::from(error)),
         }
     }
 
-    pub async fn stop_motor(&mut self, command: MotorControl) -> Result<(), AppError> {
+    /// Devuelve el movimiento que se cortó, si había uno en curso.
+    pub async fn stop_motor(&mut self, command: MotorControl) -> Result<Option<MoveRecord>, AppError> {
         let command_byte: u8 = command.into();
         match self.command_tx.send(command_byte).await {
             Ok(_) => {
+                let record = self.move_record();
                 self.state.clear_mode();
                 self.state.set_status(MotorStatus::Stopped);
-                Ok(())
+                Ok(record)
             }
             Err(error) => Err(AppError::from(error)),
         }
     }
 
-    pub fn receive_status(&mut self) -> Result<(), AppError> {
+    /// Devuelve el movimiento que terminó (DONE/STOPPED), si había uno en curso.
+    pub fn receive_status(&mut self) -> Result<Option<MoveRecord>, AppError> {
+        let mut finished = None;
         loop {
             match self.status_rx.try_recv() {
                 Ok(data) => {
@@ -131,18 +141,43 @@ impl App {
                             self.state.set_coils(status.coils);
                         }
                         ArduinoMessage::Done | ArduinoMessage::Stopped => {
+                            if let Some(record) = self.move_record() {
+                                finished = Some(record);
+                            }
                             self.state.set_coils([false; 4]);
                             self.state.clear_mode();
                             self.state.set_status(MotorStatus::Stopped);
                         }
                     }
                 }
-                Err(TryRecvError::Empty) => return Ok(()),
+                Err(TryRecvError::Empty) => return Ok(finished),
                 Err(TryRecvError::Disconnected) => {
                     return Err(AppError::Recv(TryRecvError::Disconnected));
                 }
             }
         }
+    }
+
+    /// Lo que muestra la TUI en este instante, si hay un movimiento activo.
+    fn move_record(&self) -> Option<MoveRecord> {
+        match (self.state.status(), self.state.mode(), self.last_command) {
+            (Ok(MotorStatus::Active), Ok(mode), Some(command)) => Some(MoveRecord {
+                kind: mode.label(),
+                direction: if command.is_left() { "izquierda" } else { "derecha" },
+                consumption: self.consumption.total() as f64,
+                angle: self.angle.degrees(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// `Some` = la vista de la tabla `motor` está abierta.
+    pub fn table(&self) -> Option<&[MotorRow]> {
+        self.table.as_deref()
+    }
+
+    pub fn set_table(&mut self, rows: Option<Vec<MotorRow>>) {
+        self.table = rows;
     }
 
     pub async fn shutdown(self) -> Result<(), AppError> {
@@ -345,6 +380,31 @@ mod tests {
 
         assert_eq!(format!("{:?}", app.state().status().unwrap()), "Stopped");
         assert!(app.state().mode().is_err());
+    }
+
+    #[tokio::test]
+    async fn test_done_returns_move_record_once() {
+        let (mut app, mut command_rx, status_tx) = create_app();
+        app.send_command(MotorCommand::HalfStepLeft).await.unwrap();
+        command_rx.recv().await;
+
+        status_tx.send(b"DONE".to_vec()).await.unwrap();
+        let record = app.receive_status().unwrap().unwrap();
+        assert_eq!((record.kind, record.direction), ("Medio paso", "izquierda"));
+
+        status_tx.send(b"STOPPED".to_vec()).await.unwrap();
+        assert_eq!(app.receive_status().unwrap(), None); // ya estaba detenido
+    }
+
+    #[tokio::test]
+    async fn test_stop_returns_record_only_when_active() {
+        let (mut app, mut command_rx, _) = create_app();
+        assert_eq!(app.stop_motor(MotorControl::Stop).await.unwrap(), None);
+
+        app.send_command(MotorCommand::DoubleStepRight).await.unwrap();
+        command_rx.recv().await;
+        let record = app.stop_motor(MotorControl::Stop).await.unwrap().unwrap();
+        assert_eq!((record.kind, record.direction), ("Doble paso", "derecha"));
     }
 
     #[tokio::test]
